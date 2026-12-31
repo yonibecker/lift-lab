@@ -155,12 +155,12 @@ def effect_chart(table: pd.DataFrame, reveal: bool) -> go.Figure:
         )
     figure.add_vline(x=0, line={"color": MUTED, "width": 1})
     figure.update_layout(
-        title={"text": "Sales from shoppers who got each flow", "font": {"size": 16}},
+        title={"text": "Sales from shoppers who got each flow", "font": {"size": 16}, "x": 0},
         height=110 + 52 * len(rows), margin={"l": 0, "r": 20, "t": 80, "b": 30},
         legend={"orientation": "h", "y": 1.02, "yanchor": "bottom", "x": 0},
         font={"color": INK, "size": 14}, plot_bgcolor="white", paper_bgcolor="white",
         xaxis={"tickformat": "$,.0f", "gridcolor": GRID, "zeroline": False},
-        yaxis={"showgrid": False},
+        yaxis={"showgrid": False, "automargin": True, "ticksuffix": "  "},
     )
     return figure
 
