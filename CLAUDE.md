@@ -85,12 +85,15 @@ revision `2026-10-15`, read Dec 31, 2026. `developers.klaviyo.com` was blocked i
 - Free plan (from search summaries, unconfirmed): 250 active profiles, 500 emails/month. Large-sample
   evidence therefore comes from the simulator; the live account proves the integration.
 
-### Assumptions to verify with a live test account
-1. Conditions inside one `condition_group` are OR; separate groups are AND. **The holdout depends on this.**
-2. A null link ends the path.
-3. `profile-sample` draws independently per flow.
-4. Copied emails keep their template content.
-5. A flow's `update-profile` step is visible to a later re-entry by the same shopper.
+### Design assumptions, tested live Dec 31, 2026 (`liftlab probe`, 200 synthetic shoppers, 2 flows)
+1. VERIFIED: conditions inside one `condition_group` are OR. The holdout depends on this.
+2. VERIFIED: a null link ends the path. No held-out shopper reached the original flow.
+3. VERIFIED: no sign that `profile-sample` draws are related across flows (77 and 81 of 200 held out,
+   target 80).
+4. **NOT TESTED: copied emails keep their template content.** Test before building the M3 flow UI.
+5. VERIFIED: groups are sticky. All 242 treated entries went through again; nobody changed group.
+
+Flow processing is queued: 200 shoppers took between about 3 and 10 minutes. Don't run it live on video.
 
 ## Commands
 ```bash
@@ -102,7 +105,7 @@ python -m venv .venv && .venv/bin/pip install -e '.[dev]'
 
 ## Roadmap
 - [x] M1 Science core: simulator, measurement, model, decisions, benchmark, holdout flow builder
-- [ ] M2 (by Jan 5) Klaviyo client; verify the five assumptions; seed synthetic shoppers; round trip
+- [x] M2 Klaviyo client; seed synthetic shoppers; round trip; holdout verified live (all but item 4)
 - [ ] M3 (by Jan 9) Dashboard; write verdicts back to Klaviyo; create the draft flow from the UI
 - [ ] M4 (by Jan 12) Early-stopping study; Hillstrom validation. Stretch: uplift modeling
 - [ ] M5 (by Jan 14) Feature freeze, clean-clone test, README

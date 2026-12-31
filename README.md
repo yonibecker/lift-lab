@@ -6,8 +6,8 @@ Attribution counts every sale a flow *touched*, including sales that would have 
 Lift Lab randomly holds some shoppers out of a flow, compares the two groups, and uses a model
 designed for small brands to say **keep**, **stop**, or **keep testing**.
 
-> Status: the science core works on synthetic data. The Klaviyo connection works for reading, loading
-> synthetic shoppers and creating draft flows. Testing the holdout in a running flow is next.
+> Status: the science core works on synthetic data, and the holdout works in live Klaviyo flows. A
+> dashboard is next.
 
 ## Run it locally
 Needs Python 3.12 or newer. No Klaviyo account is needed for these commands.
@@ -27,6 +27,9 @@ Copy `.env.example` to `.env`, add a private API key, and use an account with no
 .venv/bin/liftlab seed            # load synthetic shoppers (no email or phone, can't be messaged)
 .venv/bin/liftlab analyze         # pull them back and estimate lift
 .venv/bin/liftlab probe create    # draft flows, without messages, that test the holdout
+# Turn both flows on in Klaviyo, then:
+.venv/bin/liftlab probe enter     # send synthetic shoppers through; repeat to test re-entry
+.venv/bin/liftlab probe report    # processing can take 10 minutes
 ```
 
 ## How it works
@@ -56,8 +59,9 @@ These results depend on the simulator's assumptions, such as keener shoppers ope
 ## Limits
 - Holding shoppers out can cost sales. The tool reports an estimate of that cost.
 - Checking results repeatedly and stopping early has not been tested yet.
-- The generated flow matches Klaviyo's published API schema and was accepted by a live account as a
-  draft, but has not run with live traffic yet.
+- The holdout was tested live with 200 synthetic shoppers and two flows without messages. The split,
+  the exclusion of held-out shoppers and stable groups on re-entry all worked. Copying a flow that
+  contains emails has not been tested yet.
 
 ## How AI was used
 Claude Code (Anthropic) helped with research, design, code, tests and documentation.
