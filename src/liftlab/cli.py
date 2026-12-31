@@ -46,7 +46,7 @@ def main() -> None:
         _demo(args)
     elif args.command == "seed":
         shoppers = push_store(_client(), seed_store())
-        print(f"Sent {shoppers} synthetic shoppers. Processing can take a few minutes.")
+        print(f"Sent {shoppers} synthetic shoppers. Older events can take 30+ minutes to appear.")
     elif args.command == "analyze":
         _analyze()
     elif args.command == "probe":

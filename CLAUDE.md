@@ -79,8 +79,9 @@ revision `2026-10-15`, read Dec 31, 2026. `developers.klaviyo.com` was blocked i
   `update-profile` must use operator `create` when the property doesn't exist yet (`update` is
   rejected). The published schema does not mention either; found live.
 - A draft flow with our holdout was accepted and read back unchanged (probe flows X9N7N3, U7k94i).
-- Events dated up to 5 hours ago were readable within seconds; events 12+ hours old were accepted
-  but not readable at least 20 minutes later. Cause unknown. Recheck before relying on seeded history.
+- **Older events load slowly.** Events up to 5 hours old were readable within seconds. The 554 seeded
+  events (weeks old) took roughly half an hour. All arrived, and the pulled counts matched the
+  originals exactly. Seed well before a demo.
 - Free plan (from search summaries, unconfirmed): 250 active profiles, 500 emails/month. Large-sample
   evidence therefore comes from the simulator; the live account proves the integration.
 
