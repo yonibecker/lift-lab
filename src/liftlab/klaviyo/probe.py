@@ -48,10 +48,16 @@ def probe_definition(metric_id: str, key: str) -> dict[str, Any]:
 
 
 def shoppers(round_name: str, now: pd.Timestamp) -> list[dict[str, Any]]:
+    """Entry events for one round.
+
+    Each entry resets "reached" to "no". It can only become "yes" again if the shopper really goes
+    through the flow, so a blocked re-entry can't be mistaken for a stable group.
+    """
+    reset = {f"{key}_reached": "no" for key in KEYS}
     return [
         {
             "external_id": f"liftlab-synthetic-{i}",
-            "properties": {"synthetic": True},
+            "properties": {"synthetic": True, "probe_round": round_name, **reset},
             "events": [
                 {"metric": TRIGGER, "time": now.isoformat(), "unique_id": f"{round_name}-{i}"}
             ],
@@ -63,6 +69,7 @@ def shoppers(round_name: str, now: pd.Timestamp) -> list[dict[str, Any]]:
 def snapshot(client: Klaviyo) -> pd.DataFrame:
     """Group and "reached" stamps for every shopper who has gone through a probe."""
     columns = [c for k in KEYS for c in (assignment_property(k), f"{k}_reached")]
+    columns.append("probe_round")
     rows = {}
     params = {"fields[profile]": "properties", "page[size]": 100}
     for profile in client.pages("profiles", params):
@@ -70,6 +77,21 @@ def snapshot(client: Klaviyo) -> pd.DataFrame:
         if any(c in properties for c in columns):
             rows[profile["id"]] = [properties.get(c) for c in columns]
     return pd.DataFrame.from_dict(rows, orient="index", columns=columns)
+
+
+def finished(now: pd.DataFrame, round_name: str | None = None) -> bool:
+    """True once every shopper has a group in both flows and has had their final stamp.
+
+    With `round_name`, also require that everyone's latest entry belongs to that round.
+    """
+    if len(now) < N_SHOPPERS:
+        return False
+    if round_name is not None and not (now["probe_round"] == round_name).all():
+        return False
+    arms = now[[assignment_property(k) for k in KEYS]]
+    reached = now[[f"{k}_reached" for k in KEYS]]
+    waiting = (arms == "treatment").to_numpy() & (reached != "yes").to_numpy()
+    return bool(arms.notna().all().all() and not waiting.any())
 
 
 def report(now: pd.DataFrame, before: pd.DataFrame | None = None) -> dict[str, bool]:

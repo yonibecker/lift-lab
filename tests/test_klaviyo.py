@@ -5,7 +5,7 @@ import pandas as pd
 import pytest
 
 from liftlab.klaviyo.client import Klaviyo, KlaviyoError
-from liftlab.klaviyo.probe import probe_definition, report
+from liftlab.klaviyo.probe import finished, probe_definition, report
 from liftlab.klaviyo.sync import pull_assignments, pull_events, push_store
 from liftlab.simulate import FlowSpec, simulate_store
 
@@ -113,6 +113,10 @@ def test_probe_has_no_messages_and_report_catches_problems():
     good = pd.DataFrame(rows, columns=["liftlab_probe_a", "probe_a_reached",
                                        "liftlab_probe_b", "probe_b_reached"])
     assert all(report(good, good).values())
+    assert finished(good) and not finished(good.iloc[:4])
+    assert not finished(good.assign(probe_a_reached=None))
+    assert not finished(good.assign(probe_a_reached="no"))  # reset, but never re-entered
+    assert not finished(good.assign(probe_round="round-1"), "round-2")
     bad = good.assign(probe_a_reached="yes")
     assert not report(bad)["probe_a: only treatment reaches the flow"]
     changed = good.assign(liftlab_probe_b="control")

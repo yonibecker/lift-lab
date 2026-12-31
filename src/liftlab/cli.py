@@ -24,6 +24,7 @@ from liftlab.model import LiftModel
 from liftlab.simulate import DEMO_FLOWS, ORDER, START, simulate_store
 
 SNAPSHOT = Path("data/probe_before.json")
+ROUND = Path("data/probe_round.txt")
 
 
 def main() -> None:
@@ -107,17 +108,25 @@ def _probe(step: str) -> None:
             flow_id = client.create_draft_flow(f"Lift Lab {key} (no messages)", definition)
             print(f"Created draft flow {flow_id}: https://www.klaviyo.com/flow/{flow_id}/edit")
         return
+    SNAPSHOT.parent.mkdir(exist_ok=True)
+    last_round = ROUND.read_text() if ROUND.exists() else None
     if step == "enter":
         snapshot = probe.snapshot(client)
+        if len(snapshot) and not probe.finished(snapshot, last_round):
+            print("The last round is still being processed. Try again in a few minutes.")
+            return
         if len(snapshot):
-            SNAPSHOT.parent.mkdir(exist_ok=True)
             snapshot.to_json(SNAPSHOT)
-        client.record_events(probe.shoppers(f"round-{now.isoformat()}", now), backfill=False)
+        round_name = f"round-{now.isoformat()}"
+        client.record_events(probe.shoppers(round_name, now), backfill=False)
+        ROUND.write_text(round_name)
         print(f"Sent {probe.N_SHOPPERS} synthetic shoppers into the probe flows.")
         return
     before = pd.read_json(SNAPSHOT) if SNAPSHOT.exists() else None
     current = probe.snapshot(client)
-    print(f"{len(current)} shoppers have been through a probe flow")
+    print(f"{len(current)} of {probe.N_SHOPPERS} shoppers have been through a probe flow")
+    if not probe.finished(current, last_round):
+        print("NOT FINISHED: some shoppers are still being processed, or a step isn't working.")
     for name, ok in probe.report(current, before).items():
         print(f"{'PASS' if ok else 'FAIL'}  {name}")
 
