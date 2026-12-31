@@ -2,10 +2,18 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+from typing import Any
+
 import pandas as pd
 
 from liftlab.klaviyo.client import Klaviyo
-from liftlab.klaviyo.flow_builder import assignment_property
+from liftlab.klaviyo.flow_builder import (
+    Holdout,
+    add_holdout,
+    assignment_property,
+    read_holdout,
+)
 from liftlab.simulate import START, FlowSpec, Store, simulate_store
 
 # A store small enough for a free Klaviyo account (250 active profiles). It proves the connection
@@ -70,6 +78,50 @@ def pull_assignments(client: Klaviyo, flows: list[str]) -> pd.DataFrame:
             if arm is not None:
                 rows.append((profile["id"], flow, arm))
     return pd.DataFrame(rows, columns=["profile_id", "flow", "arm"])
+
+
+@dataclass(frozen=True)
+class FlowInfo:
+    id: str
+    name: str
+    status: str
+    created: pd.Timestamp
+    definition: dict[str, Any]
+    holdout: Holdout | None
+
+
+def list_flows(client: Klaviyo) -> list[FlowInfo]:
+    flows = []
+    for flow in client.flows():
+        definition = client.flow_definition(flow["id"])
+        flows.append(
+            FlowInfo(
+                flow["id"], flow["name"], flow["status"], pd.Timestamp(flow["created"]),
+                definition, read_holdout(definition),
+            )
+        )
+    return flows
+
+
+def count_groups(client: Klaviyo, keys: list[str]) -> pd.DataFrame:
+    """Shoppers in each group so far, one row per test."""
+    counts = {k: {"control": 0, "treatment": 0} for k in keys}
+    params = {"fields[profile]": "properties", "page[size]": 100}
+    for profile in client.pages("profiles", params):
+        properties = profile["attributes"]["properties"] or {}
+        for key in keys:
+            arm = properties.get(assignment_property(key))
+            if arm in counts[key]:
+                counts[key][arm] += 1
+    return pd.DataFrame.from_dict(counts, orient="index", columns=["control", "treatment"])
+
+
+def create_holdout_copy(client: Klaviyo, flow: FlowInfo, percent: int) -> str:
+    """Create a draft copy of `flow` with a holdout in front. The original is not changed."""
+    # The flow ID keeps two flows with the same name from sharing one set of groups.
+    key = f"{flow_key(flow.name)}_{flow.id.lower()}"
+    definition = add_holdout(flow.definition, key, percent)
+    return client.create_draft_flow(f"{flow.name} (Lift Lab {percent}% holdout)", definition)
 
 
 def push_store(client: Klaviyo, store: Store) -> int:

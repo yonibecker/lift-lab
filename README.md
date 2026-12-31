@@ -7,7 +7,7 @@ Lift Lab randomly holds some shoppers out of a flow, compares the two groups, an
 designed for small brands to say **keep**, **stop**, or **keep testing**.
 
 > Status: the science core works on synthetic data, and the holdout works in live Klaviyo flows. A
-> dashboard is next.
+> dashboard shows the results and creates new tests. Analyzing those new tests automatically is next.
 
 ## Run it locally
 Needs Python 3.12 or newer. No Klaviyo account is needed for these commands.
@@ -15,7 +15,8 @@ Needs Python 3.12 or newer. No Klaviyo account is needed for these commands.
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install -e '.[dev]'
-.venv/bin/liftlab demo
+.venv/bin/liftlab dashboard       # opens in your browser
+.venv/bin/liftlab demo            # the same analysis as text
 .venv/bin/liftlab benchmark --stores 50
 .venv/bin/pytest -q
 ```
@@ -60,13 +61,14 @@ These results depend on the simulator's assumptions, such as keener shoppers ope
 - Holding shoppers out can cost sales. The tool reports an estimate of that cost.
 - Checking results repeatedly and stopping early has not been tested yet.
 - The holdout was tested live with 200 synthetic shoppers and two flows without messages. The split,
-  the exclusion of held-out shoppers and stable groups on re-entry all worked. Copying a flow that
-  contains emails has not been tested yet.
+  the exclusion of held-out shoppers and stable groups on re-entry all worked. Copying a
+  flow with an email was tested as a draft only; no message has been sent.
+- The dashboard counts shoppers in new tests but does not analyze their sales yet.
 
 ## How AI was used
 Claude Code (Anthropic) helped with research, design, code, tests and documentation.
 
 ## Third-party materials
-NumPy, pandas, SciPy, PyMC, nutpie, HTTPX, ArviZ (installed with PyMC); pytest and Ruff for development.
+NumPy, pandas, SciPy, PyMC, nutpie, HTTPX, Streamlit, Plotly, ArviZ (installed with PyMC); pytest and Ruff for development.
 Klaviyo's public [OpenAPI specification](https://github.com/klaviyo/openapi) was used as reference.
 All shopper data is synthetic.

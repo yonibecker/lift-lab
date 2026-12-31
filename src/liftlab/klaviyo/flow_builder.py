@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import copy
 import re
+from dataclasses import dataclass
 from typing import Any
 
 # Copying one of these would nest an experiment in ours, or isn't confirmed to survive a copy.
@@ -46,7 +47,8 @@ def add_holdout(definition: dict[str, Any], flow_key: str, holdout_percent: int)
     ids = {a.get("id") or a.get("temporary_id") for a in actions}
     if not actions or entry not in ids:
         raise ValueError("flow has no usable starting action")
-    if any(str(i).startswith(PREFIX) for i in ids) or f"'{prop}'" in str(actions):
+    tagged = any(str(i).startswith(PREFIX) for i in ids) or f"'{prop}'" in str(actions)
+    if tagged or read_holdout(definition):
         raise ValueError("flow already has a Lift Lab holdout")
     blocked = sorted({a["type"] for a in actions} & UNSUPPORTED)
     if blocked:
@@ -57,6 +59,8 @@ def add_holdout(definition: dict[str, Any], flow_key: str, holdout_percent: int)
         action["temporary_id"] = action.pop("id", None) or action["temporary_id"]
         if "status" in (action.get("data") or {}):
             action["data"]["status"] = "draft"
+        # The original email's ID can't be reused. Klaviyo gives the copy its own.
+        ((action.get("data") or {}).get("message") or {}).pop("id", None)
 
     new["actions"] = [
         _split("is-control", [_has(prop, "control")], yes=None, no="draw"),
@@ -73,6 +77,39 @@ def add_holdout(definition: dict[str, Any], flow_key: str, holdout_percent: int)
     ]
     new["entry_action_id"] = PREFIX + "is-control"
     return new
+
+
+@dataclass(frozen=True)
+class Holdout:
+    """What a flow definition says about its own Lift Lab test."""
+
+    flow_key: str
+    percent: int
+    trigger_metric_id: str | None
+
+
+def read_holdout(definition: dict[str, Any]) -> Holdout | None:
+    """Recognize a flow made by `add_holdout`. Klaviyo itself is our record of which tests exist.
+
+    Klaviyo replaces our action names when it saves a flow, so look at the structure instead.
+    """
+    actions = {a.get("id") or a.get("temporary_id"): a for a in definition.get("actions") or []}
+    first = actions.get(definition.get("entry_action_id"))
+    draw = actions.get(((first or {}).get("links") or {}).get("next_if_false"))
+    if not draw or draw["type"] != "conditional-split":
+        return None
+    percent = key = None
+    for group in draw["data"]["profile_filter"]["condition_groups"]:
+        for condition in group["conditions"]:
+            if condition["type"] == "profile-sample":
+                percent = 100 - condition["percentage"]
+            elif condition["type"] == "profile-property":
+                match = re.fullmatch(r"properties\['liftlab_(\w+)'\]", condition["property"])
+                key = match and match.group(1)
+    if percent is None or not key:
+        return None
+    trigger = definition["triggers"][0]
+    return Holdout(key, percent, trigger.get("id") if trigger["type"] == "metric" else None)
 
 
 def _has(prop: str, value: str) -> dict[str, Any]:

@@ -1,9 +1,10 @@
+import ast
 import copy
 import random
 
 import pytest
 
-from liftlab.klaviyo.flow_builder import add_holdout
+from liftlab.klaviyo.flow_builder import Holdout, add_holdout, read_holdout
 
 FLOW = {
     "triggers": [{"type": "metric", "id": "M1"}],
@@ -13,7 +14,7 @@ FLOW = {
         {"id": "11", "type": "time-delay", "links": {"next": "12"},
          "data": {"unit": "hours", "value": 4}},
         {"id": "12", "type": "send-email", "links": {"next": None},
-         "data": {"message": {"template_id": "T1"}, "status": "live"}},
+         "data": {"message": {"id": "MSG1", "template_id": "T1"}, "status": "live"}},
     ],
 }
 
@@ -64,6 +65,7 @@ def test_everything_is_draft_and_input_is_untouched():
     assert before == FLOW
     assert {a["data"]["status"] for a in flow["actions"] if "status" in a["data"]} == {"draft"}
     assert all("id" not in a for a in flow["actions"])
+    assert flow["actions"][-1]["data"]["message"] == {"template_id": "T1"}
 
 
 def test_only_one_link_leads_into_the_original_flow():
@@ -82,3 +84,15 @@ def test_rejects_unsafe_input():
     nested["actions"][0]["type"] = "ab-test"
     with pytest.raises(ValueError, match="ab-test"):
         add_holdout(nested, "cart", 30)
+
+
+def test_recognizes_its_own_tests_after_klaviyo_renames_the_steps():
+    assert read_holdout(FLOW) is None
+    assert read_holdout({"triggers": [], "actions": [], "entry_action_id": None}) is None
+    saved = str(add_holdout(FLOW, "cart", 30)).replace("temporary_id", "id")
+    for number, name in enumerate(["is-control", "draw", "mark-treatment", "mark-control"]):
+        saved = saved.replace(f"liftlab-{name}", str(900 + number))
+    saved = ast.literal_eval(saved)
+    assert read_holdout(saved) == Holdout("cart", 30, "M1")
+    with pytest.raises(ValueError, match="already"):
+        add_holdout(saved, "other", 30)

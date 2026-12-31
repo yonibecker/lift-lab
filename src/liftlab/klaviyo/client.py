@@ -92,6 +92,10 @@ class Klaviyo:
             ids[name] = metric["id"]
         return ids
 
+    def flows(self) -> list[dict[str, Any]]:
+        params = {"fields[flow]": "name,status,created", "filter": "equals(archived,false)"}
+        return [{"id": f["id"], **f["attributes"]} for f in self.pages("flows", params)]
+
     def flow_definition(self, flow_id: str) -> dict[str, Any]:
         params = {"additional-fields[flow]": "definition"}
         return self._request("GET", f"flows/{flow_id}", params=params)["data"]["attributes"][

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import argparse
+import subprocess
+import sys
 from pathlib import Path
 
 import pandas as pd
@@ -40,6 +42,7 @@ def main() -> None:
     bench.add_argument("--seed", type=int, default=1)
     commands.add_parser("seed", help="load 200 synthetic shoppers into a Klaviyo test account")
     commands.add_parser("analyze", help="pull the seeded flows from Klaviyo and analyze them")
+    commands.add_parser("dashboard", help="open the dashboard in your browser")
     probe_cmd = commands.add_parser("probe", help="check our holdout live (no messages)")
     probe_cmd.add_argument("step", choices=["create", "enter", "report"])
     args = parser.parse_args()
@@ -48,6 +51,9 @@ def main() -> None:
     elif args.command == "seed":
         shoppers = push_store(_client(), seed_store())
         print(f"Sent {shoppers} synthetic shoppers. Older events can take 30+ minutes to appear.")
+    elif args.command == "dashboard":
+        app = Path(__file__).with_name("dashboard.py")
+        raise SystemExit(subprocess.call([sys.executable, "-m", "streamlit", "run", str(app)]))
     elif args.command == "analyze":
         _analyze()
     elif args.command == "probe":

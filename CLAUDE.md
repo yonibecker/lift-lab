@@ -33,6 +33,14 @@ keep, stop, or wait, and puts the answer back into Klaviyo.
 | Technical execution | Tests, calibration against known truth, safe API client |
 | Impact and completeness | One clear verdict per flow; works end to end from a clean clone |
 
+From the official site (winter-hackathon.klaviyo.com), read Dec 31, 2026:
+- Tie-breaker: Technical execution score, then **README clarity**.
+- "AI is neither required nor penalized"; a bolt-on AI feature earns no extra credit.
+- "Is Klaviyo central, with the right API for each job?" Expected effort: about 10-20 hours.
+- They link a sample README template on Google Drive. Follow it for the final README.
+- Sample data: Klaviyo's built-in generator makes only 10 profiles, once, with no holdout groups. Too
+  small to test lift, so we use our simulator.
+
 A finished small project beats an unfinished big one. Protect the last 3 days for README and video.
 
 ## Architecture
@@ -45,7 +53,9 @@ measure.py   events + assignments -> per-flow, per-arm counts, and a check on th
 model.py     hierarchical Bayesian model -> posterior of incremental $ per shopper
 decide.py    posterior -> KEEP / STOP / KEEP_TESTING / NO_CLEAR_EFFECT
 benchmark.py many random stores -> is the model accurate and calibrated?
-cli.py       demo, benchmark, seed, analyze, probe create|enter|report
+report.py    everything the dashboard shows, with no UI code
+dashboard.py Streamlit app: Results, Test a flow, How it works
+cli.py       dashboard, demo, benchmark, seed, analyze, probe create|enter|report
 ```
 `measure`, `model` and `decide` must not know whether data is simulated or from Klaviyo.
 
@@ -82,6 +92,7 @@ revision `2026-10-15`, read Dec 31, 2026. `developers.klaviyo.com` was blocked i
 - **Older events load slowly.** Events up to 5 hours old were readable within seconds. The 554 seeded
   events (weeks old) took roughly half an hour. All arrived, and the pulled counts matched the
   originals exactly. Seed well before a demo.
+- Flow definitions include the account owner's sender email. Never display, log or commit it.
 - Free plan (from search summaries, unconfirmed): 250 active profiles, 500 emails/month. Large-sample
   evidence therefore comes from the simulator; the live account proves the integration.
 
@@ -90,7 +101,8 @@ revision `2026-10-15`, read Dec 31, 2026. `developers.klaviyo.com` was blocked i
 2. VERIFIED: a null link ends the path. No held-out shopper reached the original flow.
 3. VERIFIED: no sign that `profile-sample` draws are related across flows (77 and 81 of 200 held out,
    target 80).
-4. **NOT TESTED: copied emails keep their template content.** Test before building the M3 flow UI.
+4. VERIFIED: copied emails keep their template, subject and sender (tested on a draft). The email's
+   old message `id` must be removed first or the API rejects the flow.
 5. VERIFIED: groups are sticky. All 242 treated entries went through again; nobody changed group.
 
 Flow processing is queued: 200 shoppers took between about 3 and 10 minutes. Don't run it live on video.
@@ -105,8 +117,10 @@ python -m venv .venv && .venv/bin/pip install -e '.[dev]'
 
 ## Roadmap
 - [x] M1 Science core: simulator, measurement, model, decisions, benchmark, holdout flow builder
-- [x] M2 Klaviyo client; seed synthetic shoppers; round trip; holdout verified live (all but item 4)
-- [ ] M3 (by Jan 9) Dashboard; write verdicts back to Klaviyo; create the draft flow from the UI
+- [x] M2 Klaviyo client; seed synthetic shoppers; round trip; holdout verified live
+- [x] M3a Dashboard; create the draft test from the UI
+- [ ] M3b (by Jan 9) **Analyze tests created in the dashboard** (today it only counts their groups; Results
+  uses the seeded history); write verdicts back to Klaviyo
 - [ ] M4 (by Jan 12) Early-stopping study; Hillstrom validation. Stretch: uplift modeling
 - [ ] M5 (by Jan 14) Feature freeze, clean-clone test, README
 - [ ] M6 (by Jan 16) Video and submission, a day early
