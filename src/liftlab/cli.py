@@ -1,29 +1,32 @@
 from __future__ import annotations
 
 import argparse
-import subprocess
-import sys
+import threading
+import time
+import webbrowser
 from pathlib import Path
 
 import pandas as pd
 
-from liftlab.benchmark import analyze, experiments_for, run_benchmark, score
-from liftlab.decide import decide
+from liftlab.benchmark import (
+    analyze,
+    run_benchmark,
+    run_peeking_study,
+    score,
+    score_peeking,
+)
 from liftlab.klaviyo import probe
 from liftlab.klaviyo.client import Klaviyo, load_key
 from liftlab.klaviyo.sync import (
-    SEED_AS_OF,
     SEED_FLOWS,
-    SEED_HOLDOUT,
-    SEED_WEEKS,
-    pull_assignments,
-    pull_events,
+    create_seed_tests,
+    list_flows,
     push_store,
     seed_store,
 )
-from liftlab.measure import summarize
 from liftlab.model import LiftModel
-from liftlab.simulate import DEMO_FLOWS, ORDER, START, simulate_store
+from liftlab.report import live_tests
+from liftlab.simulate import DEMO_FLOWS, simulate_store
 
 SNAPSHOT = Path("data/probe_before.json")
 ROUND = Path("data/probe_round.txt")
@@ -40,29 +43,41 @@ def main() -> None:
     bench.add_argument("--stores", type=int, default=40)
     bench.add_argument("--weeks", type=int, default=12)
     bench.add_argument("--seed", type=int, default=1)
-    commands.add_parser("seed", help="load 200 synthetic shoppers into a Klaviyo test account")
-    commands.add_parser("analyze", help="pull the seeded flows from Klaviyo and analyze them")
-    commands.add_parser("dashboard", help="open the dashboard in your browser")
+    peek = commands.add_parser("peeking", help="does stopping early cause more mistakes?")
+    peek.add_argument("--stores", type=int, default=40)
+    peek.add_argument("--seed", type=int, default=1)
+    seed = commands.add_parser("seed", help="load examples into a test account")
+    seed.add_argument("--tests-only", action="store_true", help="skip shoppers loaded earlier")
+    live = commands.add_parser("analyze", help="analyze every Lift Lab test in Klaviyo")
+    live.add_argument("--window-days", type=int, default=14)
+    dashboard = commands.add_parser("dashboard", help="open the dashboard")
+    dashboard.add_argument("--port", type=int, default=8600)
     probe_cmd = commands.add_parser("probe", help="check our holdout live (no messages)")
-    probe_cmd.add_argument("step", choices=["create", "enter", "report"])
+    probe_cmd.add_argument("step", choices=["create", "enter", "report", "purchases"])
     args = parser.parse_args()
     if args.command == "demo":
         _demo(args)
     elif args.command == "seed":
-        shoppers = push_store(_client(), seed_store())
-        print(f"Sent {shoppers} synthetic shoppers. Older events can take 30+ minutes to appear.")
+        client = _client()
+        if not args.tests_only:
+            _seed_history(client)
+        created = create_seed_tests(client)
+        print(f"Created {len(created)} draft example tests.")
     elif args.command == "dashboard":
-        app = Path(__file__).with_name("dashboard.py")
-        raise SystemExit(subprocess.call([sys.executable, "-m", "streamlit", "run", str(app)]))
+        _dashboard(args.port)
     elif args.command == "analyze":
-        _analyze()
+        _analyze(args.window_days)
     elif args.command == "probe":
         _probe(args.step)
+    elif args.command == "peeking":
+        _print_scores(score_peeking(run_peeking_study(args.stores, seed=args.seed)))
     else:
-        for name, value in score(
-            run_benchmark(args.stores, weeks=args.weeks, seed=args.seed)
-        ).items():
-            print(f"{name:26} {value:8.3f}" if isinstance(value, float) else f"{name:26} {value:8}")
+        _print_scores(score(run_benchmark(args.stores, weeks=args.weeks, seed=args.seed)))
+
+
+def _print_scores(scores: dict[str, float]) -> None:
+    for name, value in scores.items():
+        print(f"{name:36} {value:8.3f}" if isinstance(value, float) else f"{name:36} {value:8}")
 
 
 def _demo(args: argparse.Namespace) -> None:
@@ -84,21 +99,39 @@ def _demo(args: argparse.Namespace) -> None:
           f"about {_usd(result.holdout_cost_per_week.sum())} per week")
 
 
+def _seed_history(client: Klaviyo) -> None:
+    shoppers = push_store(client, seed_store())
+    print(f"Sent {shoppers} synthetic shoppers. Older events can take 30+ minutes to appear.")
+    wanted = {f.trigger for f in SEED_FLOWS}
+    for _ in range(12):  # the draft tests need these metrics to exist
+        if wanted <= client.metric_ids().keys():
+            return
+        time.sleep(5)
+
+
+def _dashboard(port: int) -> None:
+    import uvicorn
+
+    url = f"http://127.0.0.1:{port}"
+    print(f"Lift Lab is running at {url} (press Ctrl+C to stop)")
+    threading.Timer(1.5, webbrowser.open, [url]).start()
+    # Only this computer can connect, because the server can create flows with your key.
+    uvicorn.run("liftlab.web.server:app", host="127.0.0.1", port=port, log_level="warning")
+
+
 def _client() -> Klaviyo:
     return Klaviyo(load_key())
 
 
-def _analyze() -> None:
+def _analyze(window_days: int) -> None:
     client = _client()
-    metrics = [f.trigger for f in SEED_FLOWS] + [ORDER]
-    events = pull_events(client, metrics, START)
-    groups = pull_assignments(client, [f.name for f in SEED_FLOWS])
-    summary = summarize(events, groups, experiments_for(SEED_FLOWS, SEED_HOLDOUT), SEED_AS_OF)
-    result = decide(LiftModel(len(SEED_FLOWS)).fit(summary), summary, SEED_WEEKS)
-    print(f"From Klaviyo: {len(events)} events, {len(groups)} assignments (synthetic shoppers)\n")
-    for flow, r in result.iterrows():
-        span = f"(${r.low:.2f} to ${r.high:.2f})"
-        print(f"{flow:20} ${r.estimate:6.2f} per shopper {span}  {r.verdict}")
+    now = pd.Timestamp.now(tz="UTC")
+    for test in live_tests(LiftModel, client, list_flows(client), window_days=window_days, now=now):
+        print(f"\n{test.name}: {test.treatment} got it, {test.control} held out")
+        if r := test.result:
+            print(f"  Caused {_usd(r.caused)} ({_usd(r.low)} to {_usd(r.high)})  {r.advice}")
+        else:
+            print(f"  No finished sales windows yet. First: {test.first_result or 'no shoppers'}")
 
 
 def _probe(step: str) -> None:
@@ -116,6 +149,11 @@ def _probe(step: str) -> None:
         return
     SNAPSHOT.parent.mkdir(exist_ok=True)
     last_round = ROUND.read_text() if ROUND.exists() else None
+    if step == "purchases":
+        orders = probe.purchases(client)
+        client.record_events(orders, backfill=True)
+        print(f"Recorded synthetic orders for {len(orders)} shoppers.")
+        return
     if step == "enter":
         snapshot = probe.snapshot(client)
         if len(snapshot) and not probe.finished(snapshot, last_round):

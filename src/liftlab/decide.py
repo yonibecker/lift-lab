@@ -22,13 +22,14 @@ class Verdict(StrEnum):
     BROKEN_SPLIT = "BROKEN_SPLIT"
 
 
-def decide(posterior: Posterior, summary: pd.DataFrame, weeks: float) -> pd.DataFrame:
+def decide(posterior: Posterior, summary: pd.DataFrame, weeks: float | pd.Series) -> pd.DataFrame:
     """One row per flow: estimate, 90% interval, verdict, and what the holdout is costing."""
     table = posterior.table()
+    weeks = pd.Series(weeks, index=table.index)  # one number for all flows, or one per flow
     held_out = summary[summary["arm"] == "control"].set_index("flow")
     table["extra_weeks"] = [
-        _extra_weeks(m, s, weeks)
-        for m, s in zip(table["estimate"], table["sd"], strict=True)
+        _extra_weeks(m, s, w)
+        for m, s, w in zip(table["estimate"], table["sd"], weeks, strict=True)
     ]
     table["verdict"] = [
         _verdict(row.p_positive, row.extra_weeks, held_out.loc[flow, "split_p"])

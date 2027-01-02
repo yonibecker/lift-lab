@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:">
+<title>Lift Lab</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='7' fill='%23257de0'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<header>
+  <a class="brand" href="#demo">Lift Lab</a>
+  <nav aria-label="Main">
+    <a href="#demo">Demo store</a>
+    <a href="#tests">Your tests</a>
+    <a href="#how">How it works</a>
+  </nav>
+</header>
+
+<main>
+  <section id="page-demo" hidden>
+    <h1>Which flows really make you money?</h1>
+    <p class="lede">Attribution counts every sale a flow touched. Lift Lab finds the sales it caused.</p>
+    <form class="controls" id="demo-controls">
+      <label>Weeks of data
+        <select name="weeks"><option>4</option><option>8</option><option selected>12</option><option>26</option><option>52</option></select>
+      </label>
+      <label>Shoppers held out
+        <select name="holdout"><option value="10">10%</option><option value="20">20%</option><option value="30" selected>30%</option><option value="40">40%</option><option value="50">50%</option></select>
+      </label>
+      <label class="check"><input type="checkbox" name="reveal"> Reveal the true answer</label>
+    </form>
+    <p class="note">Simulated shoppers. We set each flow's true effect, so you can check the estimates.</p>
+    <div id="demo-output" aria-live="polite"></div>
+  </section>
+
+  <section id="page-tests" hidden>
+    <h1>Your tests</h1>
+    <p class="lede">Every Lift Lab test in your Klaviyo account, measured from your own events.</p>
+    <form class="controls" id="test-controls">
+      <label>Count sales for
+        <select name="window"><option value="1">1 day</option><option value="3">3 days</option><option value="7">7 days</option><option value="14" selected>14 days</option><option value="30">30 days</option></select>
+      </label>
+      <button type="button" id="refresh">Refresh</button>
+      <button type="button" id="save-labels" disabled>Save verdicts to Klaviyo</button>
+      <span id="label-status" role="status"></span>
+    </form>
+    <p class="note">Counted from when each shopper first enters. Choose this before you look at results.</p>
+    <div id="tests-output" aria-live="polite"></div>
+
+    <h2>Start a test</h2>
+    <form class="controls" id="new-test">
+      <label class="grow">Flow <select name="flow" disabled><option>Loading flows...</option></select></label>
+      <label>Hold out
+        <select name="percent"><option value="10">10%</option><option value="20">20%</option><option value="30" selected>30%</option><option value="40">40%</option><option value="50">50%</option></select>
+      </label>
+      <button class="primary" disabled>Create draft test</button>
+    </form>
+    <p class="note">Creates a draft copy of the flow with a random holdout. Your original isn't changed, and nothing is sent.</p>
+    <div id="new-test-output" role="status"></div>
+  </section>
+
+  <section id="page-how" class="prose" hidden>
+    <h1>How it works</h1>
+    <h2>Klaviyo flips the coin</h2>
+    <p>When a shopper enters a tested flow, Klaviyo randomly decides whether they get it. Their group is saved on their profile, so it never changes.</p>
+    <h2>Everyone counts</h2>
+    <p>We compare everyone in both groups, not only people who opened or clicked. Keen shoppers open more and would often buy anyway, which is how attribution gets fooled.</p>
+    <h2>Small stores get answers too</h2>
+    <p>Flows with little data borrow strength from your other tests. How many people buy and how much they spend are estimated separately, because a coupon can raise one and shrink the other.</p>
+    <h2>A verdict has to be earned</h2>
+    <p><strong>Keep</strong> and <strong>Stop</strong> need at least 90% certainty about the direction. The lines on the charts are 80% ranges: a line that clears zero meets that bar.</p>
+    <h2>What to watch out for</h2>
+    <ul>
+      <li>Holding shoppers out can cost sales. We show an estimate of that cost.</li>
+      <li id="peeking-note">Pick a test length and stick to it. In our simulations, acting on the first verdict doubled false alarms on flows that do nothing, from about 13% to 25%.</li>
+      <li>When you turn a test on, turn the original flow off. Otherwise shoppers get both.</li>
+    </ul>
+  </section>
+</main>
+</body>
+</html>

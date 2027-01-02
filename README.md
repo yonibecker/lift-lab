@@ -6,8 +6,8 @@ Attribution counts every sale a flow *touched*, including sales that would have 
 Lift Lab randomly holds some shoppers out of a flow, compares the two groups, and uses a model
 designed for small brands to say **keep**, **stop**, or **keep testing**.
 
-> Status: the science core works on synthetic data, and the holdout works in live Klaviyo flows. A
-> dashboard shows the results and creates new tests. Analyzing those new tests automatically is next.
+> Status: works end to end with a Klaviyo test account. The dashboard creates tests, analyzes them
+> from Klaviyo events, and saves each verdict back to Klaviyo as a tag on the flow.
 
 ## Run it locally
 Needs Python 3.12 or newer. No Klaviyo account is needed for these commands.
@@ -18,6 +18,7 @@ python3 -m venv .venv
 .venv/bin/liftlab dashboard       # opens in your browser
 .venv/bin/liftlab demo            # the same analysis as text
 .venv/bin/liftlab benchmark --stores 50
+.venv/bin/liftlab peeking --stores 50
 .venv/bin/pytest -q
 ```
 
@@ -26,11 +27,12 @@ Copy `.env.example` to `.env`, add a private API key, and use an account with no
 
 ```bash
 .venv/bin/liftlab seed            # load synthetic shoppers (no email or phone, can't be messaged)
-.venv/bin/liftlab analyze         # pull them back and estimate lift
+.venv/bin/liftlab analyze         # analyze every Lift Lab test in the account
 .venv/bin/liftlab probe create    # draft flows, without messages, that test the holdout
 # Turn both flows on in Klaviyo, then:
 .venv/bin/liftlab probe enter     # send synthetic shoppers through; repeat to test re-entry
 .venv/bin/liftlab probe report    # processing can take 10 minutes
+.venv/bin/liftlab probe purchases # add synthetic orders with a known effect, to analyze
 ```
 
 ## How it works
@@ -57,18 +59,31 @@ in line with its 90% confidence rule. For the rest it said it wasn't sure.
 
 These results depend on the simulator's assumptions, such as keener shoppers opening more email.
 
+### Don't stop at the first verdict
+The same 300 flows, analyzed every two weeks. Reproduce with `liftlab peeking --stores 50`.
+
+| | Wait 12 weeks | Act on the first verdict |
+|---|---|---|
+| Flows with a keep or stop verdict | 37% | 49% |
+| Wrong verdicts, among those | 12% | 19% |
+| False alarms on flows that do nothing | 13% | 25% |
+
+Looking early gives more answers, but more of them are wrong. Choose a test length and stick to it.
+
 ## Limits
 - Holding shoppers out can cost sales. The tool reports an estimate of that cost.
-- Checking results repeatedly and stopping early has not been tested yet.
+- The tool warns about stopping early but does not correct for it or prevent it.
 - The holdout was tested live with 200 synthetic shoppers and two flows without messages. The split,
   the exclusion of held-out shoppers and stable groups on re-entry all worked. Copying a
   flow with an email was tested as a draft only; no message has been sent.
-- The dashboard counts shoppers in new tests but does not analyze their sales yet.
+- The live analysis used synthetic orders. Klaviyo chose the groups; we then generated orders with a
+  known effect. One flow had a real effect and one had none, and Lift Lab got both right. That shows
+  the pipeline works, not how accurate it is; the simulations above measure accuracy.
 
 ## How AI was used
 Claude Code (Anthropic) helped with research, design, code, tests and documentation.
 
 ## Third-party materials
-NumPy, pandas, SciPy, PyMC, nutpie, HTTPX, Streamlit, Plotly, ArviZ (installed with PyMC); pytest and Ruff for development.
+NumPy, pandas, SciPy, PyMC, nutpie, HTTPX, FastAPI, Uvicorn, ArviZ (installed with PyMC); pytest and Ruff for development.
 Klaviyo's public [OpenAPI specification](https://github.com/klaviyo/openapi) was used as reference.
 All shopper data is synthetic.

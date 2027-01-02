@@ -54,8 +54,8 @@ model.py     hierarchical Bayesian model -> posterior of incremental $ per shopp
 decide.py    posterior -> KEEP / STOP / KEEP_TESTING / NO_CLEAR_EFFECT
 benchmark.py many random stores -> is the model accurate and calibrated?
 report.py    everything the dashboard shows, with no UI code
-dashboard.py Streamlit app: Results, Test a flow, How it works
-cli.py       dashboard, demo, benchmark, seed, analyze, probe create|enter|report
+web/         server.py: FastAPI JSON API on 127.0.0.1 only. static/: plain HTML, CSS and JS, no build
+cli.py       dashboard, demo, benchmark, peeking, seed, analyze, probe create|enter|report|purchases
 ```
 `measure`, `model` and `decide` must not know whether data is simulated or from Klaviyo.
 
@@ -68,8 +68,9 @@ cli.py       dashboard, demo, benchmark, seed, analyze, probe create|enter|repor
 - **Sample ratio check:** if the observed split is wildly off (p < 0.001), refuse to give a verdict.
 - **Model:** purchase = Binomial with logit(base_f + lift_f * treated). Log order value = Normal, with
   its own treatment effect because coupons can shrink orders. Flow effects are partially pooled.
-- **Repeated looks:** checking daily and stopping early can raise error rates. Measure this in the
-  benchmark before claiming the tool is safe to monitor continuously.
+- **Repeated looks:** acting on the first verdict raised wrong verdicts from 12% to 19%, and false
+  alarms on useless flows from 13% to 25% (`liftlab peeking --stores 50`, simulated). Never claim the
+  tool is safe to monitor continuously. A stricter early threshold is a possible fix, not built.
 - Report the holdout's cost as well as its findings.
 
 ## Klaviyo API facts
@@ -96,6 +97,9 @@ revision `2026-10-15`, read Dec 31, 2026. `developers.klaviyo.com` was blocked i
 - Free plan (from search summaries, unconfirmed): 250 active profiles, 500 emails/month. Large-sample
   evidence therefore comes from the simulator; the live account proves the integration.
 
+- Tests are found by reading flow definitions, so Klaviyo is the only record of them.
+- `flow-values-reports` (Klaviyo's own attribution) is wired in but has never returned real values here.
+
 ### Design assumptions, tested live Dec 31, 2026 (`liftlab probe`, 200 synthetic shoppers, 2 flows)
 1. VERIFIED: conditions inside one `condition_group` are OR. The holdout depends on this.
 2. VERIFIED: a null link ends the path. No held-out shopper reached the original flow.
@@ -119,9 +123,9 @@ python -m venv .venv && .venv/bin/pip install -e '.[dev]'
 - [x] M1 Science core: simulator, measurement, model, decisions, benchmark, holdout flow builder
 - [x] M2 Klaviyo client; seed synthetic shoppers; round trip; holdout verified live
 - [x] M3a Dashboard; create the draft test from the UI
-- [ ] M3b (by Jan 9) **Analyze tests created in the dashboard** (today it only counts their groups; Results
-  uses the seeded history); write verdicts back to Klaviyo
-- [ ] M4 (by Jan 12) Early-stopping study; Hillstrom validation. Stretch: uplift modeling
+- [x] M3b Analyze every test in the account; save verdicts to Klaviyo as flow tags (both tested live)
+- [x] M4a Early-stopping study
+- [ ] M4b (by Jan 12) Hillstrom validation. Stretch: uplift modeling
 - [ ] M5 (by Jan 14) Feature freeze, clean-clone test, README
 - [ ] M6 (by Jan 16) Video and submission, a day early
 

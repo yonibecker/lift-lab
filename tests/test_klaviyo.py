@@ -94,11 +94,9 @@ def test_pull_builds_the_tables_measure_expects():
         return httpx.Response(200, json={"data": data, "links": {"next": None}})
 
     api = client(handler)
-    events = pull_events(api, ["Placed Order"], pd.Timestamp("2026-09-01", tz="UTC"))
+    events = pull_events(api, ["M1"], pd.Timestamp("2026-09-01", tz="UTC"))
     assert events[["profile_id", "value"]].to_numpy().tolist() == [["P1", 12.5]]
-    assert pull_assignments(api, ["My Flow"]).to_numpy().tolist() == [["P1", "My Flow", "control"]]
-    with pytest.raises(ValueError, match="Missing"):
-        pull_events(api, ["Missing"], pd.Timestamp("2026-09-01", tz="UTC"))
+    assert pull_assignments(api, ["my_flow"]).to_numpy().tolist() == [["P1", "my_flow", "control"]]
 
 
 def test_probe_has_no_messages_and_report_catches_problems():
@@ -122,3 +120,34 @@ def test_probe_has_no_messages_and_report_catches_problems():
     changed = good.assign(liftlab_probe_b="control")
     assert not report(changed, good)["groups did not change on re-entry"]
     assert not any(v for k, v in report(good.iloc[:0]).items() if "group" in k or "split" in k)
+
+
+def test_label_replaces_only_our_own_tags():
+    calls = []
+
+    def handler(request):
+        path = request.url.path.removeprefix("/api/")
+        if request.method != "GET":
+            calls.append((request.method, path))
+            return httpx.Response(201, json={"data": {"id": "T-keep"}})
+        data = {
+            "tags": [{"id": "T-stop", "attributes": {"name": "Lift Lab: Stop"}}],
+            "flows/F1/relationships/tags": [{"id": "T-stop"}, {"id": "T-theirs"}],
+        }[path]
+        return httpx.Response(200, json={"data": data, "links": {"next": None}})
+
+    client(handler).set_flow_label("F1", "Lift Lab: Keep", "Lift Lab: ")
+    assert calls == [
+        ("POST", "tags"),
+        ("POST", "tags/T-keep/relationships/flows"),
+        ("DELETE", "tags/T-stop/relationships/flows"),
+    ]
+
+
+def test_ambiguous_metric_names_are_left_out():
+    def handler(_):
+        names = ["Placed Order", "Placed Order", "Started Checkout"]
+        data = [{"id": str(i), "attributes": {"name": n}} for i, n in enumerate(names)]
+        return httpx.Response(200, json={"data": data, "links": {"next": None}})
+
+    assert client(handler).metric_ids() == {"Started Checkout": "2"}

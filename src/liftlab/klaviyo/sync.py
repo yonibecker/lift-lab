@@ -12,9 +12,10 @@ from liftlab.klaviyo.flow_builder import (
     Holdout,
     add_holdout,
     assignment_property,
+    custom_property,
     read_holdout,
 )
-from liftlab.simulate import START, FlowSpec, Store, simulate_store
+from liftlab.simulate import FlowSpec, Store, simulate_store
 
 # A store small enough for a free Klaviyo account (250 active profiles). It proves the connection
 # works; it is far too small to prove anything about lift.
@@ -24,7 +25,6 @@ SEED_FLOWS = (
     FlowSpec("VIP Coupon", 10, 0.35, 0.05, aov=90.0, aov_multiplier=0.75),
 )
 SEED_WEEKS, SEED_HOLDOUT = 12, 0.4
-SEED_AS_OF = START + pd.Timedelta(days=SEED_WEEKS * 7 + 14)
 
 
 def seed_store() -> Store:
@@ -37,15 +37,12 @@ def flow_key(name: str) -> str:
     return "".join(c if c.isalnum() else "_" for c in name.lower())
 
 
-def pull_events(client: Klaviyo, metrics: list[str], since: pd.Timestamp) -> pd.DataFrame:
-    ids = client.metric_ids()
-    missing = [m for m in metrics if m not in ids]
-    if missing:
-        raise ValueError(f"these metrics are not in the Klaviyo account: {', '.join(missing)}")
+def pull_events(client: Klaviyo, metric_ids: list[str], since: pd.Timestamp) -> pd.DataFrame:
+    """Event log in the shape `measure.py` expects. The `metric` column holds metric IDs."""
     rows = []
-    for name in metrics:
+    for metric_id in metric_ids:
         params = {
-            "filter": f'equals(metric_id,"{ids[name]}"),'
+            "filter": f'equals(metric_id,"{metric_id}"),'
             f"greater-or-equal(datetime,{since.strftime('%Y-%m-%dT%H:%M:%SZ')})",
             "fields[event]": "datetime,event_properties",
             "page[size]": 1000,
@@ -55,7 +52,7 @@ def pull_events(client: Klaviyo, metrics: list[str], since: pd.Timestamp) -> pd.
             rows.append(
                 (
                     event["relationships"]["profile"]["data"]["id"],
-                    name,
+                    metric_id,
                     attributes["datetime"],
                     (attributes["event_properties"] or {}).get("$value"),
                 )
@@ -67,16 +64,17 @@ def pull_events(client: Klaviyo, metrics: list[str], since: pd.Timestamp) -> pd.
     )
 
 
-def pull_assignments(client: Klaviyo, flows: list[str]) -> pd.DataFrame:
+def pull_assignments(client: Klaviyo, keys: list[str]) -> pd.DataFrame:
+    """Every shopper's group in every test. The `flow` column holds the test's key."""
     rows = []
     # Only custom properties are requested, so names and emails never leave Klaviyo.
     params = {"fields[profile]": "properties", "page[size]": 100}
     for profile in client.pages("profiles", params):
         properties = profile["attributes"]["properties"] or {}
-        for flow in flows:
-            arm = properties.get(assignment_property(flow_key(flow)))
+        for key in keys:
+            arm = properties.get(assignment_property(key))
             if arm is not None:
-                rows.append((profile["id"], flow, arm))
+                rows.append((profile["id"], key, arm))
     return pd.DataFrame(rows, columns=["profile_id", "flow", "arm"])
 
 
@@ -101,19 +99,6 @@ def list_flows(client: Klaviyo) -> list[FlowInfo]:
             )
         )
     return flows
-
-
-def count_groups(client: Klaviyo, keys: list[str]) -> pd.DataFrame:
-    """Shoppers in each group so far, one row per test."""
-    counts = {k: {"control": 0, "treatment": 0} for k in keys}
-    params = {"fields[profile]": "properties", "page[size]": 100}
-    for profile in client.pages("profiles", params):
-        properties = profile["attributes"]["properties"] or {}
-        for key in keys:
-            arm = properties.get(assignment_property(key))
-            if arm in counts[key]:
-                counts[key][arm] += 1
-    return pd.DataFrame.from_dict(counts, orient="index", columns=["control", "treatment"])
 
 
 def create_holdout_copy(client: Klaviyo, flow: FlowInfo, percent: int) -> str:
@@ -148,3 +133,48 @@ def push_store(client: Klaviyo, store: Store) -> int:
         )
     client.record_events(shoppers, backfill=True)
     return len(shoppers)
+
+
+def create_seed_tests(client: Klaviyo) -> list[str]:
+    """Draft tests that match the seeded history, so the dashboard has something to analyze."""
+    existing = {f["name"] for f in client.flows()}
+    metrics = client.metric_ids()
+    created = []
+    for spec in SEED_FLOWS:
+        name = f"{spec.name} (Lift Lab example)"
+        if name in existing:
+            continue
+        if spec.trigger not in metrics:
+            raise ValueError("Klaviyo is still creating the metrics. Run this again in a minute.")
+        definition = messageless_flow(metrics[spec.trigger], f"{flow_key(spec.name)}_reached")
+        percent = round(SEED_HOLDOUT * 100)
+        client.create_draft_flow(name, add_holdout(definition, flow_key(spec.name), percent))
+        created.append(name)
+    return created
+
+
+def messageless_flow(metric_id: str, property_name: str) -> dict[str, Any]:
+    """The smallest useful flow: one step that marks the shopper. It can't send anything."""
+    return {
+        "triggers": [{"type": "metric", "id": metric_id}],
+        "profile_filter": None,
+        "entry_action_id": "reached",
+        "actions": [
+            {
+                "id": "reached",
+                "type": "update-profile",
+                "links": {"next": None},
+                "data": {
+                    "profile_operations": [
+                        {
+                            "operator": "create",
+                            "property_type": "string",
+                            "property_key": custom_property(property_name),
+                            "property_value": "yes",
+                        }
+                    ],
+                    "status": "draft",
+                },
+            }
+        ],
+    }

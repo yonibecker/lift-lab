@@ -42,7 +42,7 @@ def shopper_outcomes(
         events["time"] >= experiment.start
     )
     entered = events[is_entry].groupby("profile_id")["time"].min().rename("entered")
-    shoppers = groups.merge(entered, left_on="profile_id", right_index=True)
+    shoppers = groups.merge(entered.reset_index(), on="profile_id")
     shoppers = shoppers[shoppers["entered"] + window <= as_of]
 
     orders = events.loc[events["metric"] == order_metric, ["profile_id", "time", "value"]]
@@ -58,11 +58,12 @@ def summarize(
     assignments: pd.DataFrame,
     experiments: list[Experiment],
     as_of: pd.Timestamp,
+    order_metric: str = "Placed Order",
 ) -> pd.DataFrame:
     """Per flow and arm: shoppers, buyers, revenue, and log order value statistics."""
     rows = []
     for exp in experiments:
-        shoppers = shopper_outcomes(events, assignments, exp, as_of)
+        shoppers = shopper_outcomes(events, assignments, exp, as_of, order_metric)
         n_control = int((shoppers["arm"] == "control").sum())
         split_p = (
             binomtest(n_control, len(shoppers), exp.holdout).pvalue if len(shoppers) else np.nan

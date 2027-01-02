@@ -72,3 +72,56 @@ def score(results: pd.DataFrame) -> dict[str, float]:
         "stores_with_divergences": int(results.groupby("store")["divergences"].first().gt(0).sum()),
         "worst_rhat": float(results["max_rhat"].max()),
     }
+
+
+def run_peeking_study(
+    stores: int = 40, *, weeks: int = 12, holdout: float = 0.3, n_flows: int = 6, seed: int = 1
+) -> pd.DataFrame:
+    """Does acting on the first verdict, instead of waiting until the end, cause more mistakes?
+
+    Each store is analyzed every two weeks. `first` is the first KEEP or STOP seen, and `final` is
+    the verdict at the planned end, from exactly the same shoppers.
+    """
+    model = LiftModel(n_flows)
+    window = pd.Timedelta(days=14)
+    rows = []
+    for i in range(stores):
+        rng = np.random.default_rng([seed, i])
+        flows = random_flows(rng, n_flows)
+        store = simulate_store(flows, weeks=weeks, holdout=holdout, seed=int(rng.integers(2**32)))
+        truth = store.truth.set_index("flow")["true_per_shopper"]
+        first: dict[str, tuple[str, int]] = {}
+        for week in range(2, weeks + 1, 2):
+            as_of = START + pd.Timedelta(weeks=week) + window
+            summary = summarize(
+                store.events, store.assignments, experiments_for(flows, holdout), as_of
+            )
+            verdicts = decide(model.fit(summary, draws=500, seed=i), summary, week)["verdict"]
+            for flow, verdict in verdicts.items():
+                if verdict in (Verdict.KEEP, Verdict.STOP):
+                    first.setdefault(flow, (verdict, week))
+        for flow, final in verdicts.items():
+            early, week = first.get(flow, (None, None))
+            rows.append((i, flow, truth[flow], early, week, final))
+    return pd.DataFrame(rows, columns=["store", "flow", "truth", "first", "week", "final"])
+
+
+def score_peeking(results: pd.DataFrame) -> dict[str, float]:
+    def summary(column: str) -> tuple[float, float, float]:
+        keep, stop = results[column] == Verdict.KEEP, results[column] == Verdict.STOP
+        wrong = (keep & (results["truth"] <= 0)) | (stop & (results["truth"] >= 0))
+        nothing = results["truth"] == 0
+        decided = keep | stop
+        return (
+            float(decided.mean()),
+            float(wrong.sum() / decided.sum()),
+            float(decided[nothing].mean()),
+        )
+
+    names = ("share_decided", "wrong_among_decided", "false_alarms_on_useless_flows")
+    return {
+        "flows": len(results),
+        **{f"wait_{n}": v for n, v in zip(names, summary("final"), strict=True)},
+        **{f"peek_{n}": v for n, v in zip(names, summary("first"), strict=True)},
+        "peek_median_week": float(results["week"].median()),
+    }

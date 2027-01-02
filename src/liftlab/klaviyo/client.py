@@ -6,6 +6,7 @@ a flow on or send a message.
 
 from __future__ import annotations
 
+import json
 import os
 import time
 from collections.abc import Iterator
@@ -83,14 +84,46 @@ class Klaviyo:
             body = self._request("GET", following)
 
     def metric_ids(self) -> dict[str, str]:
-        ids: dict[str, str] = {}
+        """Metric name -> ID. Names shared by several integrations are left out as ambiguous."""
+        found: dict[str, list[str]] = {}
         for metric in self.pages("metrics", {"fields[metric]": "name"}):
-            name = metric["attributes"]["name"]
-            if name in ids:
-                # Two integrations can both report e.g. "Placed Order"; guessing would be wrong.
-                raise KlaviyoError(f"more than one metric is called {name!r}")
-            ids[name] = metric["id"]
-        return ids
+            found.setdefault(metric["attributes"]["name"], []).append(metric["id"])
+        return {name: ids[0] for name, ids in found.items() if len(ids) == 1}
+
+    def attributed_sales(
+        self, flow_ids: list[str], order_metric_id: str, since: str, until: str
+    ) -> dict[str, float]:
+        """Klaviyo's own attributed revenue per flow. Flows that sent nothing are left out."""
+        attributes = {
+            "statistics": ["conversion_value", "recipients"],
+            "timeframe": {"start": since, "end": until},
+            "conversion_metric_id": order_metric_id,
+            "filter": f"contains-any(flow_id,{json.dumps(flow_ids)})",
+        }
+        body = {"data": {"type": "flow-values-report", "attributes": attributes}}
+        results = self._request("POST", "flow-values-reports", json=body)
+        sales: dict[str, float] = {}
+        for row in results["data"]["attributes"]["results"]:
+            if row["statistics"].get("recipients"):
+                flow_id = row["groupings"]["flow_id"]
+                value = row["statistics"].get("conversion_value") or 0.0
+                sales[flow_id] = sales.get(flow_id, 0.0) + value
+        return sales
+
+    def set_flow_label(self, flow_id: str, label: str, family: str) -> None:
+        """Tag a flow with `label`, removing any other tag whose name starts with `family`."""
+        params = {"fields[tag]": "name", "filter": f'starts-with(name,"{family}")'}
+        tags = {t["attributes"]["name"]: t["id"] for t in self.pages("tags", params)}
+        if label not in tags:
+            body = {"data": {"type": "tag", "attributes": {"name": label}}}
+            tags[label] = self._request("POST", "tags", json=body)["data"]["id"]
+        current = {t["id"] for t in self.pages(f"flows/{flow_id}/relationships/tags")}
+        link = {"data": [{"type": "flow", "id": flow_id}]}
+        if tags[label] not in current:
+            self._request("POST", f"tags/{tags[label]}/relationships/flows", json=link)
+        for name, tag_id in tags.items():
+            if name != label and tag_id in current:
+                self._request("DELETE", f"tags/{tag_id}/relationships/flows", json=link)
 
     def flows(self) -> list[dict[str, Any]]:
         params = {"fields[flow]": "name,status,created", "filter": "equals(archived,false)"}

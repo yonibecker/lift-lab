@@ -9,11 +9,14 @@ from __future__ import annotations
 
 from typing import Any
 
+import numpy as np
 import pandas as pd
 from scipy.stats import binomtest, fisher_exact
 
 from liftlab.klaviyo.client import Klaviyo
-from liftlab.klaviyo.flow_builder import add_holdout, assignment_property, custom_property
+from liftlab.klaviyo.flow_builder import add_holdout, assignment_property
+from liftlab.klaviyo.sync import messageless_flow, pull_events
+from liftlab.simulate import ORDER
 
 TRIGGER = "Lift Lab Probe Entry"
 KEYS = ("probe_a", "probe_b")
@@ -21,30 +24,45 @@ HOLDOUT = 40
 N_SHOPPERS = 200
 
 
+# Made-up buying behavior, so the full path from a live Klaviyo split to a verdict can be checked:
+# (purchase rate if held out, purchase rate if treated). Flow A works, flow B does nothing.
+PURCHASE_RATES = {"probe_a": (0.15, 0.40), "probe_b": (0.15, 0.15)}
+
+
 def probe_definition(metric_id: str, key: str) -> dict[str, Any]:
-    reached = {
-        "id": "reached",
-        "type": "update-profile",
-        "links": {"next": None},
-        "data": {
-            "profile_operations": [
-                {
-                    "operator": "create",
-                    "property_type": "string",
-                    "property_key": custom_property(f"{key}_reached"),
-                    "property_value": "yes",
-                }
-            ],
-            "status": "draft",
-        },
-    }
-    original = {
-        "triggers": [{"type": "metric", "id": metric_id}],
-        "profile_filter": None,
-        "entry_action_id": "reached",
-        "actions": [reached],
-    }
-    return add_holdout(original, key, HOLDOUT)
+    return add_holdout(messageless_flow(metric_id, f"{key}_reached"), key, HOLDOUT)
+
+
+def purchases(client: Klaviyo, seed: int = 0) -> list[dict[str, Any]]:
+    """Synthetic orders that depend on the group Klaviyo assigned, within a day of first entry."""
+    metric = client.metric_ids()[TRIGGER]
+    entries = pull_events(client, [metric], pd.Timestamp("2026-12-01", tz="UTC"))
+    created = min(pd.Timestamp(f["created"]) for f in client.flows() if "probe_" in f["name"])
+    entered = entries[entries["time"] >= created].groupby("profile_id")["time"].min()
+    rng = np.random.default_rng(seed)
+    orders = []
+    params = {"fields[profile]": "external_id,properties", "page[size]": 100, "sort": "id"}
+    for profile in client.pages("profiles", params):
+        if profile["id"] not in entered.index:
+            continue
+        external_id = profile["attributes"]["external_id"]
+        events = []
+        for key in KEYS:
+            arm = profile["attributes"]["properties"].get(assignment_property(key))
+            bought, value, delay = rng.random(), rng.lognormal(4.0, 0.5), rng.uniform(1, 20)
+            if arm and bought < PURCHASE_RATES[key][arm == "treatment"]:
+                time = entered[profile["id"]] + pd.Timedelta(hours=delay)
+                events.append(
+                    {
+                        "metric": ORDER,
+                        "time": time.isoformat(),
+                        "value": round(value, 2),
+                        "unique_id": f"{key}-order-{external_id}",
+                    }
+                )
+        if events:
+            orders.append({"external_id": external_id, "events": events})
+    return orders
 
 
 def shoppers(round_name: str, now: pd.Timestamp) -> list[dict[str, Any]]:

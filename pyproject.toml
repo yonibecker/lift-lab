@@ -10,8 +10,8 @@ dependencies = [
   "pymc>=6.0,<7",
   "nutpie>=0.16",
   "httpx>=0.28",
-  "streamlit>=1.60",
-  "plotly>=6",
+  "fastapi>=0.115",
+  "uvicorn>=0.30",
 ]
 
 [project.optional-dependencies]
@@ -26,6 +26,9 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+"liftlab.web" = ["static/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
